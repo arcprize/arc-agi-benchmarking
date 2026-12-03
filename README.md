@@ -160,6 +160,16 @@ endpoint; a config's `http_options.api_version` can override it. SDK 3's default
 stream recovery. No new model config flag is needed, and existing non-streaming
 continuation handling remains in place.
 
+Both streaming and non-streaming Gemini requests enable TCP keepalive for direct
+connections to help preserve them during long periods without response data. Where supported,
+probes start after 60 seconds of inactivity, with a 15-second interval and a limit
+of four unanswered probes. Platforms without these timing controls use their
+operating system's keepalive defaults. This transport setting preserves the
+existing request timeouts, retries, and continuation behavior. The
+`GOOGLE_GENAI_HTTP_CLIENT` backend selection is still honored. Connections using
+a configured environment or system proxy retain the SDK's default transport so
+proxy routing is preserved.
+
 ### Anthropic authentication
 
 The native Anthropic adapter (`provider: anthropic`) supports API keys and AWS
