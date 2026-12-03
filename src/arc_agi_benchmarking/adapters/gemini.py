@@ -8,6 +8,7 @@ from typing import List, Optional
 from datetime import datetime, timezone
 from arc_agi_benchmarking.schemas import ARCTaskOutput, AttemptMetadata, Choice, Message, Usage, Cost, CompletionTokensDetails, Attempt
 from .gemini_streaming import stream_with_continuation
+from .gemini_http import gemini_http_client_args
 import logging
 
 logger = logging.getLogger(__name__)
@@ -23,7 +24,8 @@ class GeminiAdapter(ProviderAdapter):
             http_options=types.HttpOptions(
                 # SDK 3 defaults to v1; retain the endpoint used by existing configs.
                 api_version="v1beta",
-                retry_options=types.HttpRetryOptions(attempts=1)
+                retry_options=types.HttpRetryOptions(attempts=1),
+                client_args=gemini_http_client_args(),
             ),
         )
         return client
