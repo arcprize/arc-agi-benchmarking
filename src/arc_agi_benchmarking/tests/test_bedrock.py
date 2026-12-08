@@ -64,18 +64,30 @@ def test_prediction_maps_request_to_scored_attempt_with_usage_and_cost(adapter):
     adapter.request_limiter.acquire.assert_called_once()
 
 
+@pytest.mark.parametrize("missing", ["stopReason", "usage"])
+def test_nonstream_missing_terminal_status_or_usage_remains_retryable(adapter, missing):
+    adapter.model_config.kwargs["stream"] = False
+    response = payload()
+    del response[missing]
+    # Bypass SDK response validation to exercise an incomplete provider response.
+    with patch.object(adapter.client, "converse", return_value=response):
+        with pytest.raises(RuntimeError, match="incomplete prediction"):
+            adapter.make_prediction("Solve")
+
+
 @pytest.mark.parametrize(
     "stop,usage,error_event,passes",
     [
         ("end_turn", True, False, True),
         ("stop_sequence", True, False, True),
-        ("max_tokens", True, False, False),
+        ("max_tokens", True, False, True),
         (None, True, False, False),
+        ("unknown", True, False, False),
         ("end_turn", False, False, False),
         ("end_turn", True, True, False),
     ],
 )
-def test_stream_never_scores_incomplete_output(
+def test_stream_retries_only_incomplete_or_failed_requests(
     adapter, stop, usage, error_event, passes
 ):
     events = [{"contentBlockDelta": {"delta": {"text": "[[1, 2]]"}}}]
@@ -106,12 +118,35 @@ def test_stream_never_scores_incomplete_output(
     adapter.request_limiter.acquire.assert_called_once()
 
 
-def test_single_task_entrypoint_writes_bedrock_submission(adapter, tmp_path):
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize(
+    "stop,text,expected",
+    [
+        ("end_turn", "[[1, 2]]", [[1, 2]]),
+        ("max_tokens", "[[1, 2]]", [[1, 2]]),
+        ("max_tokens", "[[1,", []),
+        ("end_turn", "", []),
+        ("content_filtered", "[[1, 2]]", []),
+        ("guardrail_intervened", "[[1, 2]]", []),
+        ("model_context_window_exceeded", "", []),
+    ],
+)
+def test_completed_outcome_is_saved_once_with_usage_and_cost(
+    adapter, tmp_path, streaming, stop, text, expected
+):
     import json
     from main import main_cli
 
     config = adapter.model_config
-    config.kwargs["stream"] = False
+    config.kwargs["stream"] = streaming
+    response = payload(stop)
+    response["output"]["message"]["content"] = [{"text": text}]
+    stream = MagicMock()
+    stream.__iter__.return_value = iter([
+        {"contentBlockDelta": {"delta": {"text": text}}},
+        {"messageStop": {"stopReason": stop}},
+        {"metadata": {"usage": response["usage"]}},
+    ])
     task = {
         "train": [{"input": [[1]], "output": [[1]]}],
         "test": [{"input": [[2]], "output": [[1, 2]]}],
@@ -120,7 +155,10 @@ def test_single_task_entrypoint_writes_bedrock_submission(adapter, tmp_path):
     data.mkdir()
     (data / "task.json").write_text(json.dumps(task))
     with (
-        Stubber(adapter.client) as stub,
+        patch.object(adapter.client, "converse", return_value=response) as converse,
+        patch.object(
+            adapter.client, "converse_stream", return_value={"stream": stream}
+        ) as converse_stream,
         patch(
             "arc_agi_benchmarking.adapters.bedrock.boto3.client",
             return_value=adapter.client,
@@ -132,7 +170,6 @@ def test_single_task_entrypoint_writes_bedrock_submission(adapter, tmp_path):
         ),
         patch("main.setup_logging"),
     ):
-        stub.add_response("converse", payload())
         main_cli(
             [
                 "--config",
@@ -143,12 +180,26 @@ def test_single_task_entrypoint_writes_bedrock_submission(adapter, tmp_path):
                 "task",
                 "--num_attempts",
                 "1",
+                "--retry_attempts",
+                "3",
                 "--save_submission_dir",
                 str(tmp_path / "out"),
             ]
         )
     saved = json.loads((tmp_path / "out" / "task.json").read_text())
-    assert saved[0]["attempt_1"]["answer"] == [[1, 2]]
+    attempt = saved[0]["attempt_1"]
+    assert attempt["answer"] == expected
+    assert attempt["correct"] is bool(expected)
+    assert attempt["metadata"]["usage"]["total_tokens"] == 135
+    assert attempt["metadata"]["cost"]["total_cost"] == pytest.approx(0.0000583)
+    assert attempt["metadata"]["choices"][1]["message"]["content"] == text
+    if streaming:
+        converse_stream.assert_called_once()
+        converse.assert_not_called()
+        stream.close.assert_called_once()
+    else:
+        converse.assert_called_once()
+        converse_stream.assert_not_called()
 
 
 def test_bedrock_config_and_preflight_use_sdk_credentials_not_keys(monkeypatch):

@@ -139,6 +139,41 @@ def test_bedrock_access_denied_does_not_write_zero_score_submission(tmp_path):
     assert json.loads((submission_dir / "task.json").read_text()) == []
 
 
+@pytest.mark.parametrize("failure_after", [1, 2])
+def test_permanent_error_preserves_new_attempts_and_resume_skips_them(
+    tmp_path, failure_after
+):
+    from arc_agi_benchmarking.errors import PermanentProviderError
+
+    data_dir, submission_dir = _write_task_and_submission(tmp_path, [])
+    predictions = [StubAttempt([[2]], 0), StubAttempt([[9]], 0)]
+    tester = _tester(
+        submission_dir,
+        predictions[:failure_after] + [PermanentProviderError("Denied")],
+    )
+    tester.retry_attempts = 3
+    with pytest.raises(PermanentProviderError, match="Denied"):
+        tester.generate_task_solution(str(data_dir), "task")
+
+    saved = json.loads((submission_dir / "task.json").read_text())
+    for index in range(failure_after):
+        assert saved[0][f"attempt_{index + 1}"] == predictions[index].model_dump()
+    assert not submission_is_complete(
+        str(submission_dir), "task", expected_num_pairs=2, num_attempts=2
+    )
+    assert tester.get_task_prediction.call_count == failure_after + 1
+
+    resumed = _tester(submission_dir, [StubAttempt([[3]], 1)] * (4 - failure_after))
+    resumed.generate_task_solution(str(data_dir), "task")
+    assert resumed.get_task_prediction.call_count == 4 - failure_after
+    finished = json.loads((submission_dir / "task.json").read_text())
+    for index in range(failure_after):
+        assert finished[0][f"attempt_{index + 1}"] == saved[0][f"attempt_{index + 1}"]
+    assert submission_is_complete(
+        str(submission_dir), "task", expected_num_pairs=2, num_attempts=2
+    )
+
+
 def test_failed_retry_remains_null_and_is_eligible_on_next_run(tmp_path):
     data_dir, submission_dir = _write_task_and_submission(
         tmp_path,

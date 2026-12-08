@@ -21,6 +21,19 @@ from arc_agi_benchmarking.schemas import (
 from arc_agi_benchmarking.utils.parsing import parse_and_validate_json
 
 
+# A completed model outcome consumes an attempt, even if no usable grid was
+# produced. Missing terminal events/usage and transport errors remain retryable.
+_ANSWER_STOP_REASONS = {"end_turn", "stop_sequence", "max_tokens"}
+_COMPLETED_STOP_REASONS = _ANSWER_STOP_REASONS | {
+    "tool_use",
+    "guardrail_intervened",
+    "content_filtered",
+    "malformed_model_output",
+    "malformed_tool_use",
+    "model_context_window_exceeded",
+}
+
+
 class BedrockAdapter(ProviderAdapter):
     def init_client(self):
         region = (
@@ -88,11 +101,10 @@ class BedrockAdapter(ProviderAdapter):
             for block in blocks
         )
         if (
-            response.get("stopReason") not in {"end_turn", "stop_sequence"}
-            or not answer.strip()
+            response.get("stopReason") not in _COMPLETED_STOP_REASONS
             or not {"inputTokens", "outputTokens"} <= data.keys()
         ):
-            raise RuntimeError("Bedrock returned an incomplete or empty prediction.")
+            raise RuntimeError("Bedrock returned an incomplete prediction or missing usage.")
         cached = data.get("cacheReadInputTokens", 0)
         written = data.get("cacheWriteInputTokens", 0)
         inputs = data["inputTokens"] + cached + written
@@ -111,7 +123,13 @@ class BedrockAdapter(ProviderAdapter):
         ) / 1_000_000
         output_cost = outputs * pricing.output / 1_000_000
         return Attempt(
-            answer=answer,
+            # Keep partial/refusal text in metadata, but never score blocked or
+            # malformed output as a prediction. Unparseable text is a failure too.
+            answer=(
+                self.extract_json_from_response(answer)
+                if response["stopReason"] in _ANSWER_STOP_REASONS
+                else []
+            ),
             metadata=AttemptMetadata(
                 model=self.model_config.model_name,
                 provider="bedrock",
@@ -188,8 +206,7 @@ class BedrockAdapter(ProviderAdapter):
                 "ResponseMetadata": source.get("ResponseMetadata", {}),
             }
             if (
-                stop not in {"end_turn", "stop_sequence"}
-                or not "".join(text).strip()
+                stop not in _COMPLETED_STOP_REASONS
                 or not {"inputTokens", "outputTokens"} <= usage.keys()
             ):
                 raise RuntimeError(
@@ -204,4 +221,9 @@ class BedrockAdapter(ProviderAdapter):
             stream.close()
 
     def extract_json_from_response(self, input_response):
-        return parse_and_validate_json(input_response) or []
+        try:
+            return parse_and_validate_json(input_response) or []
+        except ValueError:
+            # A completed response with no parseable grid is a scored failure,
+            # not a reason to sample another answer and discard its usage.
+            return []

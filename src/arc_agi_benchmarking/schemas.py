@@ -312,12 +312,9 @@ class ModelConfig(BaseModel):
 
     @model_validator(mode='after')
     def require_api_key_env(self):
-        """Require authenticated provider configs to name their API key."""
-        if self.provider not in {'random', 'bedrock'} and not self.api_key_env:
-            raise ValueError("api_key_env is required unless provider is 'random' or 'bedrock'")
-        """Anthropic may use WIF; its runtime/preflight validates credentials."""
-        if self.provider not in ('random', 'anthropic') and not self.api_key_env:
-            raise ValueError("api_key_env is required unless provider is 'random' or 'anthropic'")
+        """Anthropic WIF and Bedrock validate SDK credentials at runtime/preflight."""
+        if self.provider not in ('random', 'anthropic', 'bedrock') and not self.api_key_env:
+            raise ValueError("api_key_env is required unless provider is 'random', 'anthropic', or 'bedrock'")
         return self
 
 
