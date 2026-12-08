@@ -256,8 +256,6 @@ class ModelPricing(BaseModel):
     date: str
     input: float
     output: float
-    cache_read: Optional[float] = None
-    cache_write: Optional[float] = None
 
 class ModelConfig(BaseModel):
     """

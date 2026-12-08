@@ -60,7 +60,12 @@ def test_prediction_maps_request_to_scored_attempt_with_usage_and_cost(adapter):
     assert result.metadata.task_id == "task"
     assert result.metadata.usage.prompt_tokens == 130
     assert result.metadata.usage.total_tokens == 135
-    assert result.metadata.cost.total_cost == pytest.approx(0.0000583)
+    assert result.metadata.usage.prompt_tokens_details.cache_read_tokens == 100
+    assert result.metadata.usage.prompt_tokens_details.cache_creation_tokens == 20
+    # All 130 input tokens use regular input pricing, including cache reads/writes.
+    assert result.metadata.cost.prompt_cost == pytest.approx(0.000143)
+    assert result.metadata.cost.completion_cost == pytest.approx(0.0000165)
+    assert result.metadata.cost.total_cost == pytest.approx(0.0001595)
     adapter.request_limiter.acquire.assert_called_once()
 
 
@@ -191,7 +196,7 @@ def test_completed_outcome_is_saved_once_with_usage_and_cost(
     assert attempt["answer"] == expected
     assert attempt["correct"] is bool(expected)
     assert attempt["metadata"]["usage"]["total_tokens"] == 135
-    assert attempt["metadata"]["cost"]["total_cost"] == pytest.approx(0.0000583)
+    assert attempt["metadata"]["cost"]["total_cost"] == pytest.approx(0.0001595)
     assert attempt["metadata"]["choices"][1]["message"]["content"] == text
     if streaming:
         converse_stream.assert_called_once()

@@ -110,17 +110,8 @@ class BedrockAdapter(ProviderAdapter):
         inputs = data["inputTokens"] + cached + written
         outputs = data["outputTokens"]
         pricing = self.model_config.pricing
-        input_cost = (
-            data["inputTokens"] * pricing.input
-            + cached
-            * (pricing.cache_read if pricing.cache_read is not None else pricing.input)
-            + written
-            * (
-                pricing.cache_write
-                if pricing.cache_write is not None
-                else pricing.input
-            )
-        ) / 1_000_000
+        # Benchmark costs use regular input pricing, including cached tokens.
+        input_cost = inputs * pricing.input / 1_000_000
         output_cost = outputs * pricing.output / 1_000_000
         return Attempt(
             # Keep partial/refusal text in metadata, but never score blocked or

@@ -15,8 +15,6 @@ models:
       date: "2026-12-04"
       input: 1.10
       output: 3.30
-      cache_read: 0.033
-      cache_write: 1.375
 
   - name: "random-baseline"
     model_name: "random-baseline"
