@@ -120,6 +120,25 @@ def test_rerun_preserves_responses_and_fills_only_missing_slots(tmp_path):
     )
 
 
+def test_bedrock_access_denied_does_not_write_zero_score_submission(tmp_path):
+    from botocore.exceptions import ClientError
+
+    error = ClientError(
+        {
+            "Error": {"Code": "AccessDeniedException", "Message": "Denied"},
+            "ResponseMetadata": {"HTTPStatusCode": 403},
+        },
+        "Converse",
+    )
+    data_dir, submission_dir = _write_task_and_submission(tmp_path, [])
+    tester = _tester(submission_dir, [error])
+    tester.retry_attempts = 3
+    with pytest.raises(type(error)):
+        tester.generate_task_solution(str(data_dir), "task")
+    assert tester.get_task_prediction.call_count == 1
+    assert json.loads((submission_dir / "task.json").read_text()) == []
+
+
 def test_failed_retry_remains_null_and_is_eligible_on_next_run(tmp_path):
     data_dir, submission_dir = _write_task_and_submission(
         tmp_path,

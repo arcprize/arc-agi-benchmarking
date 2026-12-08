@@ -1,6 +1,23 @@
 # Prices are in USD per 1 million tokens.
 
 models:
+  - name: "amazon-ergo-1-0-bedrock"
+    model_name: "us.amazon.ergo-1.0"
+    provider: "bedrock"
+    aws_region: "us-west-2"
+    max_tokens: 8192
+    stream: true
+    rate_limit:
+      rate: 1
+      period: 10
+      capacity: 1
+    pricing:
+      date: "2026-12-04"
+      input: 1.10
+      output: 3.30
+      cache_read: 0.033
+      cache_write: 1.375
+
   - name: "random-baseline"
     model_name: "random-baseline"
     provider: "random"

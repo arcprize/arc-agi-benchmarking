@@ -12,6 +12,7 @@ classifiers = [
 ]
 
 dependencies = [
+    "boto3>=1.43.61,<2",
     "annotated-types==0.7.0",
     "anyio==4.9.0",
     "claude-agent-sdk==0.1.18",

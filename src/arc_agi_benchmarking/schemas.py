@@ -256,6 +256,8 @@ class ModelPricing(BaseModel):
     date: str
     input: float
     output: float
+    cache_read: Optional[float] = None
+    cache_write: Optional[float] = None
 
 class ModelConfig(BaseModel):
     """
@@ -269,6 +271,7 @@ class ModelConfig(BaseModel):
     api_type: Optional[str] = APIType.CHAT_COMPLETIONS # currently only used by openai
     base_url: Optional[str] = None  # override the provider's default API endpoint (OpenAI-compatible providers)
     api_key_env: Optional[str] = None  # name of the env var holding the API key (not the secret itself)
+    aws_region: Optional[str] = None
     kwargs: Dict[str, Any] = {}
     
     model_config = {
@@ -290,7 +293,7 @@ class ModelConfig(BaseModel):
             return values
             
         kwargs = {}
-        known_fields = {'name', 'provider', 'pricing', 'kwargs', 'model_name', 'api_type', 'base_url', 'api_key_env'}
+        known_fields = {'name', 'provider', 'pricing', 'kwargs', 'model_name', 'api_type', 'base_url', 'api_key_env', 'aws_region'}
         
         for field_name, value in values.items():
             if field_name not in known_fields:
@@ -310,8 +313,8 @@ class ModelConfig(BaseModel):
     @model_validator(mode='after')
     def require_api_key_env(self):
         """Require authenticated provider configs to name their API key."""
-        if self.provider != 'random' and not self.api_key_env:
-            raise ValueError("api_key_env is required unless provider is 'random'")
+        if self.provider not in {'random', 'bedrock'} and not self.api_key_env:
+            raise ValueError("api_key_env is required unless provider is 'random' or 'bedrock'")
         return self
 
 

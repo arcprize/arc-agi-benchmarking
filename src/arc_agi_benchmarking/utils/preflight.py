@@ -125,8 +125,21 @@ def validate_config_exists(config_name: str) -> ValidationResult:
 def validate_api_key(
     provider: str,
     api_key_env: Optional[str] = None,
+    aws_region: Optional[str] = None,
 ) -> ValidationResult:
     """Check the API key named by the model configuration."""
+    if provider == "bedrock":
+        import boto3
+
+        region = aws_region or os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION")
+        if not region:
+            return ValidationResult(passed=False, message="Bedrock AWS region is missing")
+        try:
+            credentials = boto3.Session(region_name=region).get_credentials()
+        except Exception:
+            return ValidationResult(passed=False, message="Bedrock AWS credential discovery failed")
+        return ValidationResult(passed=credentials is not None,
+                                message="Bedrock AWS credentials found" if credentials else "Bedrock AWS credentials missing")
     if provider == "random":
         return ValidationResult(
             passed=True,
@@ -345,6 +358,7 @@ def run_preflight(
         api_result = validate_api_key(
             model_config.provider,
             model_config.api_key_env,
+            model_config.aws_region,
         )
         validations.append(api_result)
     else:

@@ -1,7 +1,9 @@
 import os
 import json
 from pathlib import Path
+from arc_agi_benchmarking.errors import is_permanent_provider_error
 from arc_agi_benchmarking.adapters import (
+    BedrockAdapter,
     ProviderAdapter,
     AnthropicAdapter,
     OpenAIAdapter,
@@ -36,6 +38,7 @@ logger = logging.getLogger(__name__)
 load_dotenv()
 
 PROVIDER_ADAPTERS = {
+    "bedrock": BedrockAdapter,
     "anthropic": AnthropicAdapter,
     "openai": OpenAIAdapter,
     "deepseek": DeepseekAdapter,
@@ -309,6 +312,8 @@ class ARCTester:
                             )
                             break
                     except Exception as e:
+                        if is_permanent_provider_error(e):
+                            raise
                         error_msg = f"    Task {task_id}, ModelConfig {test_id}, Pair {pair_index + 1}, Attempt #{attempt_num}, Retry #{retry_num + 1} failed. Error: {e}"
                         logger.warning(error_msg)
 
