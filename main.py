@@ -1,7 +1,9 @@
 import os
 import json
 from pathlib import Path
+from arc_agi_benchmarking.errors import is_permanent_provider_error
 from arc_agi_benchmarking.adapters import (
+    BedrockAdapter,
     ProviderAdapter,
     AnthropicAdapter,
     OpenAIAdapter,
@@ -36,6 +38,7 @@ logger = logging.getLogger(__name__)
 load_dotenv()
 
 PROVIDER_ADAPTERS = {
+    "bedrock": BedrockAdapter,
     "anthropic": AnthropicAdapter,
     "openai": OpenAIAdapter,
     "deepseek": DeepseekAdapter,
@@ -248,6 +251,8 @@ class ARCTester:
                 f"{missing_attempt_count} null or missing attempt(s); retrying them"
             )
 
+        has_new_attempts = False
+
         # Go through each test pair to get a prediction. 96% of challenges have 1 pair.
         for t, pair_input_obj in enumerate(test_input_pairs):
             pair_index = t
@@ -307,8 +312,18 @@ class ARCTester:
                             pair_submission_attempts[attempt_key] = (
                                 attempt_obj.model_dump(mode="json")
                             )
+                            has_new_attempts = True
                             break
                     except Exception as e:
+                        if is_permanent_provider_error(e):
+                            # Preserve billed responses obtained before a later
+                            # auth/configuration failure without creating a new
+                            # all-null submission for an infrastructure outage.
+                            if has_new_attempts and self.save_submission_dir:
+                                utils.save_submission(
+                                    self.save_submission_dir, task_id, task_attempts
+                                )
+                            raise
                         error_msg = f"    Task {task_id}, ModelConfig {test_id}, Pair {pair_index + 1}, Attempt #{attempt_num}, Retry #{retry_num + 1} failed. Error: {e}"
                         logger.warning(error_msg)
 

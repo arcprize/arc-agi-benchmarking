@@ -1,4 +1,5 @@
 from .provider import ProviderAdapter
+from .bedrock import BedrockAdapter
 from .anthropic import AnthropicAdapter
 from .open_ai import OpenAIAdapter
 

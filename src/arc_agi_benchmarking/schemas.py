@@ -269,6 +269,7 @@ class ModelConfig(BaseModel):
     api_type: Optional[str] = APIType.CHAT_COMPLETIONS # currently only used by openai
     base_url: Optional[str] = None  # override the provider's default API endpoint (OpenAI-compatible providers)
     api_key_env: Optional[str] = None  # name of the env var holding the API key (not the secret itself)
+    aws_region: Optional[str] = None
     kwargs: Dict[str, Any] = {}
     
     model_config = {
@@ -290,7 +291,7 @@ class ModelConfig(BaseModel):
             return values
             
         kwargs = {}
-        known_fields = {'name', 'provider', 'pricing', 'kwargs', 'model_name', 'api_type', 'base_url', 'api_key_env'}
+        known_fields = {'name', 'provider', 'pricing', 'kwargs', 'model_name', 'api_type', 'base_url', 'api_key_env', 'aws_region'}
         
         for field_name, value in values.items():
             if field_name not in known_fields:
@@ -309,9 +310,9 @@ class ModelConfig(BaseModel):
 
     @model_validator(mode='after')
     def require_api_key_env(self):
-        """Anthropic may use WIF; its runtime/preflight validates credentials."""
-        if self.provider not in ('random', 'anthropic') and not self.api_key_env:
-            raise ValueError("api_key_env is required unless provider is 'random' or 'anthropic'")
+        """Anthropic WIF and Bedrock validate SDK credentials at runtime/preflight."""
+        if self.provider not in ('random', 'anthropic', 'bedrock') and not self.api_key_env:
+            raise ValueError("api_key_env is required unless provider is 'random', 'anthropic', or 'bedrock'")
         return self
 
 
