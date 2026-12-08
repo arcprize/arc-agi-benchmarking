@@ -315,6 +315,9 @@ class ModelConfig(BaseModel):
         """Require authenticated provider configs to name their API key."""
         if self.provider not in {'random', 'bedrock'} and not self.api_key_env:
             raise ValueError("api_key_env is required unless provider is 'random' or 'bedrock'")
+        """Anthropic may use WIF; its runtime/preflight validates credentials."""
+        if self.provider not in ('random', 'anthropic') and not self.api_key_env:
+            raise ValueError("api_key_env is required unless provider is 'random' or 'anthropic'")
         return self
 
 
