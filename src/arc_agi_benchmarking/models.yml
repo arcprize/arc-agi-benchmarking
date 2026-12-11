@@ -65,6 +65,19 @@ models:
 #### OpenAI ####
 ################
 
+  - name: "gpt-6-luna-thinking-none"
+    model_name: "gpt-6-luna"
+    provider: "openai"
+    api_key_env: "OPENAI_API_KEY"
+    api_type: "responses"
+    reasoning:
+      effort: "none"
+    max_completion_tokens: 8000
+    pricing:
+      date: "2026-12-11"
+      input: 0.10
+      output: 0.50
+
   - name: "gpt-5-2-pro-2025-12-11-medium"
     model_name: "gpt-5.2-pro-2025-12-11"
     provider: "openai"
