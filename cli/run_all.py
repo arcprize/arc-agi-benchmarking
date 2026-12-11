@@ -97,11 +97,6 @@ DEFAULT_RATE_LIMIT_PERIOD = 60
 DEFAULT_CIRCUIT_BREAKER_THRESHOLD = 5
 DEFAULT_CIRCUIT_BREAKER_RECOVERY = 60
 
-# --- Configuration ---
-# Default model configuration to test if not provided via CLI.
-# This is a name from your models.yml file.
-DEFAULT_MODEL_CONFIG = "gpt-4o-2024-11-20"
-
 DEFAULT_DATA_DIR = "data/sample/tasks"
 DEFAULT_SAVE_SUBMISSION_DIR = "submissions"
 DEFAULT_OVERWRITE_SUBMISSION = False
@@ -642,8 +637,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--config",
         type=str,
-        default=DEFAULT_MODEL_CONFIG,
-        help=f"Model configuration name to test (from models.yml). Defaults to: {DEFAULT_MODEL_CONFIG}"
+        required=True,
+        help="Model configuration name to test (from models.yml)."
     )
     parser.add_argument(
         "--data_dir",
@@ -768,10 +763,9 @@ if __name__ == "__main__":
     # Configure structured logging for the entire application
     setup_logging(level="INFO", quiet_libraries=True)
 
-    config_name = args.config.strip() if args.config else DEFAULT_MODEL_CONFIG
+    config_name = args.config.strip()
     if not config_name:
-        config_name = DEFAULT_MODEL_CONFIG
-        logger.info(f"No config provided or empty, using default: {config_name}")
+        parser.error("--config must be a non-empty model configuration name")
     if "," in config_name:
         logger.error("run_all supports one model config per invocation. Please invoke cli/run_all.py separately for each config.")
         sys.exit(1)

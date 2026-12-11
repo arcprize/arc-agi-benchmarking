@@ -24,7 +24,7 @@ from arc_agi_benchmarking.schemas import Attempt # Import Attempt schema
     "script,extra_args",
     [
         ("main.py", ["--config", "random-baseline"]),
-        ("cli/run_all.py", []),
+        ("cli/run_all.py", ["--config", "random-baseline"]),
     ],
 )
 def test_log_level_cli_option_is_not_supported(script, extra_args):

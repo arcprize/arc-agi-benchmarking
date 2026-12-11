@@ -56,7 +56,7 @@ Rather than using the sample data in `data/sample/tasks/`, you can use the real 
 
 ## CLI parameters
 - `--data_dir`: Folder containing ARC task `.json` files (e.g., `data/sample/tasks`).
-- `--config`: Model config name from `models.yml`. Used by both single-task and batch.
+- `--config`: Required model config name from `models.yml` for both single-task and batch. Batch runs no longer implicitly use `gpt-4o-2024-11-20`; OpenAI [retires that snapshot on January 14, 2027](https://developers.openai.com/api/docs/deprecations). To use its recommended replacement, pass `--config gpt-6-luna-thinking-none` and choose a fresh `--save_submission_dir` so old GPT-4o attempts are not resumed under the new model.
 - `--save_submission_dir`: Where to write outputs. Use the same flag for single-task and batch (alias: `--submissions-root` remains for backward compatibility). Recommended structure: `<save_submission_dir>/<config>/<version>/<eval_type>/`, ex: `submissions/gpt-4o-2024-11-20/v1/public_eval/`.
 - `--num_attempts`: How many attempts per test pair (per task).
 - `--retry_attempts`: Internal retries within an attempt if the provider call fails.
