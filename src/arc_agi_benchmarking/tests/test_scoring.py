@@ -232,6 +232,27 @@ def run_test_scenario(arc_scorer_fixture, submission_data, expected_score, expec
 
 
 
+def test_repeated_scoring_starts_with_fresh_totals(arc_scorer_fixture, tmp_path):
+    scorer, submissions = arc_scorer_fixture
+    scorer.results_dir = tmp_path
+    path = submissions / "test_task.json"
+    report = tmp_path / "results.json"
+    create_mock_json(path, SUBMISSION_PERFECT)
+
+    assert scorer.score_submission() == (1.0, 1)
+    first = json.loads(report.read_text())
+    assert scorer.score_submission() == (1.0, 1)
+    assert json.loads(report.read_text()) == first
+
+    # A different submission on the same scorer must have its own totals.
+    create_mock_json(path, SUBMISSION_NO_MATCH[:1])
+    assert scorer.score_submission() == (0.0, 1)
+    latest = json.loads(report.read_text())
+    assert latest["total_attempts"] == 1
+    assert latest["total_cost"] == pytest.approx(0.1)
+    assert latest["avg_total_tokens_per_task"] == 20
+
+
 def test_perfect_match(arc_scorer_fixture):
     run_test_scenario(arc_scorer_fixture, SUBMISSION_PERFECT, 1.0, 0.3, 3)
 

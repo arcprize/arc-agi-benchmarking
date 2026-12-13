@@ -14,6 +14,9 @@ class ARCScorer:
         self.print_logs = print_logs
         self.solutions = self._load_solutions()
         self.results_dir = Path(results_dir) if results_dir else None
+        self._reset_totals()
+
+    def _reset_totals(self) -> None:
         self.total_cost = 0.0
         self.total_attempts = 0
         self.total_prompt_tokens = 0
@@ -155,6 +158,7 @@ class ARCScorer:
         """
         Read a submission from file, score it, then return the score
         """
+        self._reset_totals()
         self.print_log(f"Scoring {self.submission_dir}\n")
 
         total_score = 0
