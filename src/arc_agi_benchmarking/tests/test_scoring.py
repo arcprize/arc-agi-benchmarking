@@ -291,13 +291,13 @@ def test_pair_index_metadata(arc_scorer_fixture):
 
 # --- Error Handling Test Functions ---
 
-def run_error_test_scenario(arc_scorer_fixture, submission_data, expected_exception):
+def run_error_test_scenario(arc_scorer_fixture, submission_data, expected_exception, match=None):
     scorer, submission_dir = arc_scorer_fixture
     task_id = "test_task"
     submission_file = submission_dir / f"{task_id}.json"
     create_mock_json(submission_file, submission_data)
 
-    with pytest.raises(expected_exception):
+    with pytest.raises(expected_exception, match=match):
         scorer.score_task_from_file(task_id, submission_file)
 
 def test_malformed_not_dict(arc_scorer_fixture):
@@ -308,3 +308,78 @@ def test_malformed_no_metadata(arc_scorer_fixture):
 
 def test_malformed_no_answer(arc_scorer_fixture):
     run_error_test_scenario(arc_scorer_fixture, SUBMISSION_MALFORMED_NO_ANSWER, KeyError)
+
+
+@pytest.mark.parametrize("first", [SUBMISSION_PERFECT[0], SUBMISSION_NO_MATCH[0]])
+def test_duplicate_pair_groups_are_rejected(arc_scorer_fixture, first):
+    # A second group cannot earn extra credit or retry a failed group.
+    run_error_test_scenario(
+        arc_scorer_fixture, [first, SUBMISSION_PERFECT[0]], ValueError, "Duplicate pair_index 0"
+    )
+
+
+def test_conflicting_indices_in_one_group(arc_scorer_fixture):
+    group = {**SUBMISSION_PERFECT[0], "attempt_2": SUBMISSION_PERFECT[1]["attempt_1"]}
+    run_error_test_scenario(arc_scorer_fixture, [group], ValueError, "Conflicting pair_index")
+
+
+@pytest.mark.parametrize("index", [-1, 3])
+def test_explicit_index_must_be_in_bounds(arc_scorer_fixture, index):
+    group = {"attempt_1": {"metadata": {**DEFAULT_METADATA, "pair_index": index}, "answer": [[3]]}}
+    run_error_test_scenario(arc_scorer_fixture, [group], ValueError, "Invalid pair_index")
+
+
+@pytest.mark.parametrize("metadata", [DEFAULT_METADATA, {**DEFAULT_METADATA, "pair_index": None}])
+def test_missing_indices_use_position(arc_scorer_fixture, metadata):
+    groups = [
+        {"attempt_1": {"metadata": metadata, "answer": pair["output"]}}
+        for pair in SOLUTION_DATA["test"]
+    ]
+    run_test_scenario(arc_scorer_fixture, groups, 1.0, 0.3, 3)
+
+
+def test_null_placeholder_does_not_claim_a_pair(arc_scorer_fixture):
+    groups = [{"attempt_1": None}, SUBMISSION_PERFECT[0]]
+    with pytest.warns(UserWarning, match="No attempt data"):
+        run_test_scenario(arc_scorer_fixture, groups, 1 / 3, 0.1, 2)
+
+
+def test_explicit_index_after_unset_index(arc_scorer_fixture):
+    group = {
+        "attempt_1": {"metadata": DEFAULT_METADATA, "answer": [[9]]},
+        "attempt_2": SUBMISSION_PERFECT[2]["attempt_1"],
+    }
+    run_test_scenario(arc_scorer_fixture, [group], 1 / 3, 0.2, 2)
+
+
+@pytest.mark.parametrize("submitted", [0, 1, 2])
+def test_task_coverage(tmp_path, capsys, submitted):
+    tasks = tmp_path / "tasks"
+    submissions = tmp_path / "submissions"
+    tasks.mkdir()
+    submissions.mkdir()
+    names = ["a", "b"]
+    for name in reversed(names):
+        create_mock_json(tasks / f"{name}.json", SOLUTION_DATA)
+    for name in names[:submitted]:
+        create_mock_json(submissions / f"{name}.json", SUBMISSION_PERFECT)
+    create_mock_json(submissions / "results.json", {})
+    scorer = ARCScorer(str(tasks), str(submissions), results_dir=str(tmp_path))
+
+    if submitted < 2:
+        with pytest.warns(UserWarning, match=f"Incomplete task coverage: {submitted}/2"):
+            result = scorer.score_submission()
+    else:
+        result = scorer.score_submission()
+
+    assert result == (submitted, submitted)
+    output = capsys.readouterr().out
+    if submitted < 2:
+        assert f"Final Score: incomplete ({submitted}/2 tasks)" in output
+        assert "Final Score: 100.00%" not in output
+    else:
+        assert "Final Score: 100.00% (2.00/2)" in output
+    report = json.loads((tmp_path / "results.json").read_text())
+    assert report["total_tasks"] == submitted
+    assert report["expected_tasks"] == 2
+    assert report["tasks_missing"] == names[submitted:]
