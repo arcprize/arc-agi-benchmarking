@@ -53,43 +53,36 @@ class ARCScorer:
         all_tokens = 0
         total_duration = 0.0
 
+        seen_indices = set()
         for enum_pair_index, pair_attempts in enumerate(testing_results):
-            # Try to extract pair_index from the attempt key
-            pair_index = None
-            pair_index_found = False
-            
-            # First, check if pair_index is directly in the attempt data
+            num_attempts += len(pair_attempts)
+            explicit_indices = set()
+            has_attempt = False
             for attempt_data in pair_attempts:
-                if attempt_data is None: 
-                    warnings.warn(f"No attempt data found for pair {enum_pair_index}, skipping pair.")
+                if attempt_data is None:
+                    warnings.warn(f"No attempt data found for pair {enum_pair_index}, skipping attempt.")
                     continue
-                
-                # Validate structure if data is present
                 if not isinstance(attempt_data, Attempt):
                     raise TypeError(f"Expected Attempt object, got {type(attempt_data)}")
 
-                # If checks pass, try to use this pair_index
-                pair_index = attempt_data.metadata.pair_index
-                if 0 <= pair_index < num_pairs:  # Validate the index
-                    pair_index_found = True
-                    break # Found a valid index, stop searching attempts for this pair
-                else:
-                    # Invalid index found in this attempt, reset and check next attempt
-                    warnings.warn(f"Invalid pair_index {pair_index} found in attempt {attempt_data.metadata.task_id}, pair {enum_pair_index}, skipping pair.")
-                    pair_index = None 
+                has_attempt = True
+                metadata = attempt_data.metadata
+                # The schema defaults to zero even if the submission omitted the index.
+                if "pair_index" in metadata.model_fields_set and metadata.pair_index is not None:
+                    explicit_indices.add(metadata.pair_index)
 
-            # If not found in any attempt's metadata, fall back to enumeration index
-            if not pair_index_found:
-                pair_index = enum_pair_index
-                
-            # Skip if the final pair_index (either found or fallback) is out of bounds
-            if not (0 <= pair_index < num_pairs):
-                print(f"    Warning: Invalid or out-of-bounds pair_index {pair_index} derived for pair {enum_pair_index} in task {task.get_hash()}, skipping pair.")
+            if not has_attempt:
                 continue
-            
-            # Count all attempts in this pair, regardless of whether we process them all
-            num_attempts += len(pair_attempts)
-            
+            if len(explicit_indices) > 1:
+                raise ValueError(f"Conflicting pair_index values in group {enum_pair_index}")
+
+            pair_index = next(iter(explicit_indices), enum_pair_index)
+            if not 0 <= pair_index < num_pairs:
+                raise ValueError(f"Invalid pair_index {pair_index} for task with {num_pairs} pairs")
+            if pair_index in seen_indices:
+                raise ValueError(f"Duplicate pair_index {pair_index} in group {enum_pair_index}")
+            seen_indices.add(pair_index)
+
             any_attempt_correct = False
             # Calculate costs for all attempts upfront
             for attempt_index, attempt_data in enumerate(pair_attempts):
@@ -198,6 +191,14 @@ class ARCScorer:
                 f"total_tokens: {scoring_result.total_tokens}, duration: {scoring_result.duration}"
             )
 
+        expected_tasks = len(self.solutions)
+        tasks_missing = sorted(self.solutions.keys() - task_results.keys())
+        if tasks_missing:
+            warnings.warn(
+                f"Incomplete task coverage: {total_tasks}/{expected_tasks} tasks scored. "
+                "The submitted score excludes missing tasks."
+            )
+
         # Calculate average costs
         avg_cost_per_task = self.total_cost / total_tasks if total_tasks > 0 else 0
         avg_cost_per_attempt = self.total_cost / self.total_attempts if self.total_attempts > 0 else 0
@@ -217,6 +218,8 @@ class ARCScorer:
                 json.dump({
                     "score": total_score,
                     "total_tasks": total_tasks,
+                    "expected_tasks": expected_tasks,
+                    "tasks_missing": tasks_missing,
                     "total_cost": self.total_cost,
                     "total_attempts": self.total_attempts,
                     "avg_cost_per_task": avg_cost_per_task,
@@ -232,7 +235,12 @@ class ARCScorer:
 
         # Calculate and print percentage score
         percentage_score = (total_score / total_tasks * 100) if total_tasks > 0 else 0
-        print(f"\nFinal Score: {percentage_score:.2f}% ({total_score:.2f}/{total_tasks})")
+        if tasks_missing:
+            print(f"\nFinal Score: incomplete ({total_tasks}/{expected_tasks} tasks)")
+            if total_tasks:
+                print(f"Submitted tasks only: {percentage_score:.2f}% ({total_score:.2f}/{total_tasks})")
+        else:
+            print(f"\nFinal Score: {percentage_score:.2f}% ({total_score:.2f}/{total_tasks})")
         print(f"Total Cost: ${self.total_cost:.4f}")
         print(f"Average Cost per Task: ${avg_cost_per_task:.4f}")
         print(f"Average Cost per Attempt: ${avg_cost_per_attempt:.4f}")
