@@ -1,5 +1,10 @@
 import pytest
-from arc_agi_benchmarking.utils.parsing import backscan_json_parser, parse_and_validate_json
+
+from arc_agi_benchmarking.utils.parsing import (
+    backscan_json_parser,
+    extract_from_boxed,
+    parse_and_validate_json,
+)
 
 # Test cases for backscan_json_parser
 
@@ -88,4 +93,48 @@ def test_boxed_json():
     expected_output = [[3, 2, 3, 2, 3, 2], [7, 8, 7, 8, 7, 8], [2, 3, 2, 3, 2, 3], [8, 7, 8, 7, 8, 7], [3, 2, 3, 2, 3, 2], [7, 8, 7, 8, 7, 8]]
     
     parsed_output = parse_and_validate_json(response)
-    assert parsed_output == expected_output 
+    assert parsed_output == expected_output
+
+
+def test_boxed_scans_last_valid_block():
+    response = (
+        r"Scalar \boxed{42}, draft \boxed{[[9, 9]]}, final \boxed{[[1, 2], [3, 4]]}"
+    )
+    assert extract_from_boxed(response) == [[1, 2], [3, 4]]
+    assert parse_and_validate_json(response) == [[1, 2], [3, 4]]
+
+
+def test_boxed_handles_nested_braces():
+    response = r"Earlier \boxed{\text{grid_{1}}} then \boxed{[[5, 6], [7, 8]]}"
+    assert extract_from_boxed(response) == [[5, 6], [7, 8]]
+
+
+def test_boxed_rejects_empty_list():
+    assert extract_from_boxed(r"\boxed{[]}") is None
+    with pytest.raises(ValueError):
+        parse_and_validate_json(r"\boxed{[]}")
+    response = r"Valid \boxed{[[1, 2]]} trailing empty \boxed{[]}"
+    assert extract_from_boxed(response) == [[1, 2]]
+
+
+def test_backscan_ignores_trailing_brace():
+    log = r"Final grid: [[1, 2], [3, 4]] \text{done}."
+    assert backscan_json_parser(log) == [[1, 2], [3, 4]]
+
+
+def test_backscan_skips_trailing_footnote_brackets():
+    log = "Final grid:\n[[1, 2], [3, 4]]\nConfirmed by rule [1] and note [a]."
+    assert backscan_json_parser(log) == [[1, 2], [3, 4]]
+
+
+def test_boxed_prefers_text_wrapped_final_box_over_earlier_draft():
+    response = (
+        r"Draft \boxed{[[9, 9]]} and final \boxed{\text{answer: } [[1, 2], [3, 4]]}"
+    )
+    assert extract_from_boxed(response) == [[1, 2], [3, 4]]
+    assert parse_and_validate_json(response) == [[1, 2], [3, 4]]
+
+    fallback_response = (
+        r"Draft \boxed{[[5, 6], [7, 8]]} and note \boxed{\text{grid_{1}}}"
+    )
+    assert extract_from_boxed(fallback_response) == [[5, 6], [7, 8]]
