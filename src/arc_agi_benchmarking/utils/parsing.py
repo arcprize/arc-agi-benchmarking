@@ -1,11 +1,20 @@
 import json
-from typing import List, Optional, Callable
 import re
+from typing import Callable, List, Optional
 
 # Type hint for the provider's JSON extraction function (can be refined later)
 ProviderJsonExtractor = Callable[[str], Optional[List[List[int]]]]
 
 # --- Helper Parsing Functions: Can be added to as needed ---
+
+
+def _is_non_empty_2d_list(value: object) -> bool:
+    return (
+        isinstance(value, list)
+        and bool(value)
+        and all(isinstance(row, list) for row in value)
+    )
+
 
 def backscan_json_parser(log_str: str) -> Optional[List[List[int]]]:
     """
@@ -18,65 +27,59 @@ def backscan_json_parser(log_str: str) -> Optional[List[List[int]]]:
     Returns:
         The parsed List[List] object if found and valid, otherwise None.
     """
-    last_bracket_idx = -1
-    closing_bracket = None
-    for i in range(len(log_str) - 1, -1, -1):
-        char = log_str[i]
-        if char in (']', '}'):
-            last_bracket_idx = i
-            closing_bracket = char
-            break
+    stack: list[int] = []
+    pairs: list[tuple[int, int]] = []
+    for i, char in enumerate(log_str):
+        if char == "[":
+            stack.append(i)
+        elif char == "]" and stack:
+            pairs.append((stack.pop(), i))
 
-    if last_bracket_idx == -1:
-        return None
+    for start_idx, end_idx in reversed(pairs):
+        json_candidate = log_str[start_idx : end_idx + 1]
+        try:
+            parsed_json = json.loads(json_candidate)
+        except json.JSONDecodeError:
+            continue
 
-    opening_bracket = '[' if closing_bracket == ']' else '{'
-
-    bracket_counter = 1 # Start at 1 to account for the found closing bracket
-    start_idx = -1
-
-    for i in range(last_bracket_idx - 1, -1, -1):
-        char = log_str[i]
-        if char == closing_bracket:
-            bracket_counter += 1
-        elif char == opening_bracket:
-            bracket_counter -= 1
-            if bracket_counter == 0:
-                start_idx = i
-                break
-
-    if start_idx == -1:
-        return None
-
-    json_candidate = log_str[start_idx:last_bracket_idx+1]
-
-    try:
-        parsed_json = json.loads(json_candidate)
-
-        # Validate the structure: must be a non-empty list of lists.
-        if isinstance(parsed_json, list) and parsed_json and all(isinstance(row, list) for row in parsed_json):
+        if _is_non_empty_2d_list(parsed_json):
             return parsed_json
-        else:
-            return None
 
-    except json.JSONDecodeError:
-        return None
+    return None
+
+
+def _iter_boxed_contents(log_str: str) -> list[str]:
+    contents: list[str] = []
+    for match in re.finditer(r"\\boxed\{", log_str):
+        start = match.end()
+        depth = 1
+        for idx in range(start, len(log_str)):
+            char = log_str[idx]
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    contents.append(log_str[start:idx])
+                    break
+    return contents
+
 
 def extract_from_boxed(log_str: str) -> Optional[List[List[int]]]:
     """
-    Extracts JSON from a LaTeX-style \\boxed{} command in a string.
+    Extracts the last valid non-empty 2D JSON list from LaTeX-style \\boxed{}
+    commands in a string, supporting nested braces.
     """
-    match = re.search(r"\\boxed\{(.*?)\}", log_str, re.DOTALL)
-    if match:
-        content = match.group(1).strip()
+    for content in reversed(_iter_boxed_contents(log_str)):
         try:
-            # The content inside boxed is often a list of lists
-            parsed_json = json.loads(content)
-            if isinstance(parsed_json, list) and all(isinstance(i, list) for i in parsed_json):
-                return parsed_json
+            parsed_json = json.loads(content.strip())
         except json.JSONDecodeError:
-            # If json.loads fails, it's not the JSON we're looking for.
-            pass
+            parsed_json = None
+        if _is_non_empty_2d_list(parsed_json):
+            return parsed_json
+        fallback = backscan_json_parser(content)
+        if _is_non_empty_2d_list(fallback):
+            return fallback
     return None
 
 
@@ -95,8 +98,8 @@ def parse_and_validate_json(response: str) -> Optional[List[List[int]]]:
     for parser in parsing_attempts:
         result = parser(response)
         if result is not None:
-            # Validate the structure: must be list of lists
-            if isinstance(result, list) and all(isinstance(row, list) for row in result):
+            # Validate the structure: must be a non-empty list of lists
+            if _is_non_empty_2d_list(result):
                 return result # Return immediately on first success and validation
             else:
                 # Raise error if structure is invalid, triggering retry in main loop
